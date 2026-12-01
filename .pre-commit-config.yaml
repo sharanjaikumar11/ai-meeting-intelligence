@@ -1,0 +1,31 @@
+minimum_pre_commit_version: '4.0.0'
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint
+        entry: ruff check
+        language: python
+        additional_dependencies: [ruff==0.17.6]
+        types: [python]
+        require_serial: true
+      - id: ruff-format
+        name: Ruff formatting
+        entry: ruff format --check
+        language: python
+        additional_dependencies: [ruff==0.17.6]
+        types: [python]
+        require_serial: true
+      - id: eslint
+        name: JavaScript ESLint
+        entry: node node_modules/eslint/bin/eslint.js meeting_intelligence/static/app.js scripts/*.mjs eslint.config.mjs
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: staged-diff
+        name: Staged whitespace and conflict-marker check
+        entry: git diff --cached --check
+        language: system
+        pass_filenames: false
+        always_run: true

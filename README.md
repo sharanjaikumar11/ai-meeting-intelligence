@@ -25,6 +25,33 @@ Open http://127.0.0.1:8001. Upload audio/video and start with a short excerpt. I
 
 ## Setup and operation
 
+### Automatic pre-commit hooks
+
+After installing development dependencies, run these commands once per clone:
+
+```powershell
+$runtime = 'C:\Users\shara\Projects\ai-meeting-intelligence'
+$python = "$runtime\.venv\Scripts\python.exe"
+npm ci
+& $python -m pre_commit install
+& $python -m pre_commit run --all-files
+```
+
+Every commit checks staged Python files with pinned Ruff lint and formatting checks,
+runs the JavaScript ESLint checks, and rejects whitespace errors or conflict markers
+in the staged diff. Hooks report failures without automatically rewriting files.
+Ruff runs in an isolated hook environment; Node.js and `npm ci` are required for ESLint.
+The first hook run needs network access to install the pinned Ruff dependency.
+JSON evaluation evidence is never reformatted by these hooks.
+
+Run the complete regression suite before pushing:
+
+```powershell
+& scripts/check.ps1 -Python $python -EnvironmentRoot $runtime
+```
+
+Hook setup follows the [pre-commit documentation](https://pre-commit.com/).
+
 ### Tested environment
 
 Windows, Python 3.11, CPU PyTorch 2.9.1, Whisper small, pyannote Community-1, Gemini 2.5 Flash and FFmpeg 8.1 shared libraries. Python dependencies are pinned in the repository's `requirements.lock.txt`; development tools add Ruff in `requirements-dev.txt`. Node dependencies are pinned in `package-lock.json`. These pins were collected from the working environment, not from a separate clean-machine installation.
