@@ -1,7 +1,6 @@
 """Local Day 7 web application. Run with python -m meeting_intelligence.web."""
 
 import argparse
-import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -16,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .action_extraction import ACTION_INSTRUCTION, extract_actions
 from .action_schemas import GeneratedActions
+from .config import TRANSCRIPTION_DEFAULTS
 from .decision_tracking import (
     INSTRUCTION,
     DecisionReviewGenerator,
@@ -23,10 +23,12 @@ from .decision_tracking import (
     track_decisions,
 )
 from .media import MediaInputError
+from .observability import timed_stage
 from .pipeline import transcribe
 from .qa import INSTRUCTION as QA_INSTRUCTION
 from .qa import GeneratedAnswer, QAReviewGenerator, ask
 from .schemas import Transcript
+from .storage import JsonStore
 from .summarization import GeminiGenerator, SummaryError, settings_from_environment, summarize
 
 
@@ -45,6 +47,7 @@ def create_app(environment_root: Path, worker=None):
     pool = ThreadPoolExecutor(max_workers=1)
     lock = threading.RLock()
     busy = set()
+    store = JsonStore()
     static = Path(__file__).parent / "static"
     app.mount("/static", StaticFiles(directory=static), name="static")
 
@@ -73,13 +76,11 @@ def create_app(environment_root: Path, worker=None):
 
     def save(path, name, value):
         with lock:
-            temporary = path / (name + ".tmp")
-            temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
-            temporary.replace(path / name)
+            store.save(path, name, value)
 
     def read(path):
         with lock:
-            return json.loads(path.read_text(encoding="utf-8"))
+            return store.read(path)
 
     def pipeline(path, state):
         def stage(name):
@@ -100,7 +101,7 @@ def create_app(environment_root: Path, worker=None):
                         start=state["start"],
                         duration=state["duration"],
                         skip_diarization=not state["diarize"],
-                        diarization_context=300,
+                        **TRANSCRIPTION_DEFAULTS.model_dump(),
                     )
                     result["transcript"] = t.model_dump(mode="json")
                     save(path, "result.json", result)
@@ -147,7 +148,8 @@ def create_app(environment_root: Path, worker=None):
                 ]:
                     if name not in result:
                         stage(label)
-                        result[name] = fn().model_dump(mode="json")
+                        with timed_stage(name, state["id"]):
+                            result[name] = fn().model_dump(mode="json")
                         save(path, "result.json", result)
             state.update(status="completed", stage="Ready", error=None)
         except Exception as exc:

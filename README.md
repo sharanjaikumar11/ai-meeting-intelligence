@@ -25,6 +25,29 @@ Open http://127.0.0.1:8001. Upload audio/video and start with a short excerpt. I
 
 ## Setup and operation
 
+### Engineering foundations branch
+
+Shared validated transcription defaults now live in `meeting_intelligence/config.py`.
+The CLI and web interface use the same model, language, thread count and speaker-context
+defaults. Explicit CLI options still override them. The lower-level transcription API
+keeps its historical defaults for existing evaluation callers.
+
+Atomic meeting JSON persistence is encapsulated in `JsonStore`; the service still
+supports one server process per runtime directory. The logger
+`meeting_intelligence.observability` emits INFO-level JSON events for summary, action
+and decision extraction, including elapsed seconds, status and exception class.
+Configure that logger in the hosting environment to collect events. It excludes
+transcript content, credentials and exception messages. These timings cover each
+extraction operation, including its review/correction work; they are not individual
+provider-request latency measurements.
+
+The reference templates were adapted selectively: their placeholder prediction/JWT
+implementations, unbounded metric buffers and nonblocking integration-test command
+are unsuitable as drop-in production components. Further work remains on full job
+orchestration separation, environment configuration, CI, privacy lifecycle controls
+and verified deployment packaging. Existing frozen scores require their archived
+source after application changes; this branch does not establish new model accuracy.
+
 ### Automatic pre-commit hooks
 
 After installing development dependencies, run these commands once per clone:

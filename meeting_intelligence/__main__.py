@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+from .config import TRANSCRIPTION_DEFAULTS
 from .pipeline import transcribe
 
 
@@ -28,15 +29,17 @@ def main():
         required=True,
         help="New output directory; existing directories are never overwritten.",
     )
-    parser.add_argument("--model", default="small")
-    parser.add_argument("--language", default="en", help="Language code, or auto")
+    parser.add_argument("--model", default=TRANSCRIPTION_DEFAULTS.model_name)
+    parser.add_argument(
+        "--language", default=TRANSCRIPTION_DEFAULTS.language, help="Language code, or auto"
+    )
     parser.add_argument("--start", type=float, default=0)
     parser.add_argument("--duration", type=float)
     parser.add_argument("--num-speakers", type=int)
     parser.add_argument(
         "--diarization-context",
         type=float,
-        default=300,
+        default=TRANSCRIPTION_DEFAULTS.diarization_context,
         help="Extra surrounding audio seconds per side for speaker clustering (default: 300; use 0 for excerpt-only clustering)",
     )
     parser.add_argument(
@@ -45,7 +48,7 @@ def main():
         help="JSON map of detected speaker IDs to user-confirmed names",
     )
     parser.add_argument("--skip-diarization", action="store_true")
-    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--threads", type=int, default=TRANSCRIPTION_DEFAULTS.threads)
     parser.add_argument(
         "--beam-size",
         type=int,
