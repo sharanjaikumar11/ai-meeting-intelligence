@@ -50,6 +50,14 @@ source after application changes; this branch does not establish new model accur
 
 ### Automatic pre-commit hooks
 
+GitHub Actions runs `Project checks` on pushes to `main` and `codex/**`, and on pull
+requests to `main`. It installs the Windows CPU dependency pins, Node dependencies
+and FFmpeg, then runs the same lint and regression script used locally. Media
+integration tests are enabled through `MEETING_ENV_ROOT`. Tests use mocked model
+responses and require no Hugging Face or Gemini secrets. Any check failure fails
+the job. Repository branch protection must separately require this check before
+merging. The workflow verifies software behavior, not live model accuracy.
+
 After installing development dependencies, run these commands once per clone:
 
 ```powershell
