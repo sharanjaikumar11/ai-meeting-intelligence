@@ -45,8 +45,15 @@ Compose configuration because it can contain credentials.
 `/health/live` checks HTTP responsiveness. `/health/ready` checks media tool paths
 and Gemini key configuration only; it does not call providers, validate quota, load
 models or establish Hugging Face access. The container runs as a non-root user.
-The image uses the current dependency pins, originally collected on Windows; a
-successful Linux build and model smoke check are required before production use.
+The image uses the current dependency pins, originally collected on Windows.
+[CI run 48077487059](https://github.com/sharanjaikumar11/ai-meeting-intelligence/actions/runs/48077487059)
+passed the Linux image build, non-root execution, imports of PyTorch, Whisper,
+pyannote.audio and TorchCodec, and HTTP liveness startup checks on commit `7895e85`.
+The Windows lint, formatting, JavaScript and regression job also passed. These
+checks do not download model weights or run live transcription, diarization or
+Gemini requests. A credentialed recording smoke test remains necessary on the
+deployment host. Local Docker Desktop verification was blocked by its engine
+startup failure; the container checks above ran on GitHub's Linux runner.
 
 ### Engineering foundations branch
 
@@ -67,8 +74,9 @@ provider-request latency measurements.
 The reference templates were adapted selectively: their placeholder prediction/JWT
 implementations, unbounded metric buffers and nonblocking integration-test command
 are unsuitable as drop-in production components. Further work remains on full job
-orchestration separation, environment configuration, CI, privacy lifecycle controls
-and verified deployment packaging. Existing frozen scores require their archived
+orchestration separation, authentication for shared access, privacy lifecycle
+controls and a credentialed deployment smoke test. CI and container packaging are
+implemented and verified within the scope described above. Existing frozen scores require their archived
 source after application changes; this branch does not establish new model accuracy.
 
 ### Automatic pre-commit hooks
@@ -79,7 +87,9 @@ and FFmpeg, then runs the same lint and regression script used locally. Media
 integration tests are enabled through `MEETING_ENV_ROOT`. Tests use mocked model
 responses and require no Hugging Face or Gemini secrets. Any check failure fails
 the job. Repository branch protection must separately require this check before
-merging. The workflow verifies software behavior, not live model accuracy.
+merging. A separate Linux job builds the Docker image, verifies non-root execution
+and model-library imports, and checks HTTP startup. The workflow verifies software
+behavior, not live model accuracy.
 
 After installing development dependencies, run these commands once per clone:
 
