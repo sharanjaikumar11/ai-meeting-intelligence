@@ -52,10 +52,30 @@ pyannote.audio and TorchCodec, and HTTP liveness startup checks on commit `7895e
 The Windows lint, formatting, JavaScript and regression job also passed. These
 checks do not download model weights or run live transcription, diarization or
 Gemini requests. A credentialed recording smoke test remains necessary on the
-deployment host. Local Docker Desktop verification was blocked by its engine
-startup failure; the container checks above ran on GitHub's Linux runner.
+deployment host. Local verification on December 8, 2026 also passed the Compose
+build, liveness/readiness checks, non-root execution, and real Whisper/pyannote
+processing of a 60-second public AMI excerpt (12 segments, 3 speaker labels).
+Saved transcript JSON was byte-identical after a container restart. Gemini
+summary generation returned HTTP 503 on the initial attempt and one explicit
+retry, so container-based extraction and QA remain unverified. Speaker labels
+and segment counts are smoke-test observations, not accuracy scores.
 
 ### Engineering foundations branch
+
+To check a running deployment with a public recording, use the local Python
+environment (with `httpx` installed):
+
+```powershell
+& 'C:\Users\shara\Projects\ai-meeting-intelligence\.venv\Scripts\python.exe' scripts/verify_deployment.py --recording 'C:\Users\shara\Projects\ai-meeting-intelligence\data\day02_fixtures\ami_excerpt.mp4' --report .cache/deployment-smoke.json
+```
+
+This processes the first 60 seconds with diarization, runs live Gemini extraction
+and one QA question, and compares downloaded JSON with the saved job. It consumes
+provider quota and may download model weights. Reusing the same report resumes
+inspection of the same job; it does not automatically retry failed processing.
+The report is operational evidence, not a new accuracy benchmark. Transient
+connection failures while reading job status get at most two retries; uploads,
+extraction retries and QA requests are never automatically retried by this script.
 
 Shared validated transcription defaults now live in `meeting_intelligence/config.py`.
 The CLI and web interface use the same model, language, thread count and speaker-context
