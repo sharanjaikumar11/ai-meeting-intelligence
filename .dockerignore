@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!requirements.lock.txt
+!meeting_intelligence/
+!meeting_intelligence/**
+**/__pycache__/
+**/*.pyc
+**/.env*

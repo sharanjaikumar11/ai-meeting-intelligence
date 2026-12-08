@@ -179,6 +179,21 @@ def create_app(environment_root: Path, worker=None):
     def index():
         return FileResponse(static / "index.html")
 
+    @app.get("/health/live")
+    def liveness():
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    def readiness():
+        from .media import ffmpeg_tools
+
+        try:
+            ffmpeg_tools(environment_root)
+            settings_from_environment(environment_root)
+        except (RuntimeError, ValueError):
+            raise HTTPException(503, "Media tools or Gemini configuration unavailable.") from None
+        return {"status": "ready", "model_access_verified": False}
+
     @app.get("/api/meetings")
     def meetings():
         items = []
@@ -291,5 +306,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--environment-root", type=Path, required=True)
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--host", default="127.0.0.1")
     args = p.parse_args()
-    uvicorn.run(create_app(args.environment_root), host="127.0.0.1", port=args.port)
+    uvicorn.run(create_app(args.environment_root), host=args.host, port=args.port)

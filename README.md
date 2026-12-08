@@ -25,6 +25,29 @@ Open http://127.0.0.1:8001. Upload audio/video and start with a short excerpt. I
 
 ## Setup and operation
 
+### Container deployment candidate
+
+Build and start using Docker Desktop's Linux engine or a Linux Docker host:
+
+```powershell
+docker compose --env-file "C:\Users\shara\Projects\ai-meeting-intelligence\.env" build
+docker compose --env-file "C:\Users\shara\Projects\ai-meeting-intelligence\.env" up -d
+docker compose logs --tail 100
+```
+
+Open http://127.0.0.1:8001. Compose exposes the service on host loopback only;
+authentication is still required before shared/public exposure. Use a single replica.
+The named `meeting-runtime` volume retains uploads, results and downloaded models.
+`docker compose down` stops the service without deleting that volume. Tokens are
+injected at runtime and excluded from the build context; do not publish resolved
+Compose configuration because it can contain credentials.
+
+`/health/live` checks HTTP responsiveness. `/health/ready` checks media tool paths
+and Gemini key configuration only; it does not call providers, validate quota, load
+models or establish Hugging Face access. The container runs as a non-root user.
+The image uses the current dependency pins, originally collected on Windows; a
+successful Linux build and model smoke check are required before production use.
+
 ### Engineering foundations branch
 
 Shared validated transcription defaults now live in `meeting_intelligence/config.py`.

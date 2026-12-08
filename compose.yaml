@@ -1,0 +1,19 @@
+services:
+  meeting:
+    build: .
+    ports:
+      - "127.0.0.1:8001:8001"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:?Set HF_TOKEN in the deployment environment}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in the deployment environment}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+    volumes:
+      - meeting-runtime:/runtime
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  meeting-runtime:
