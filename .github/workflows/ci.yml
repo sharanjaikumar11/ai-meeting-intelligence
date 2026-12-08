@@ -19,7 +19,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 35
     env:
-      MEETING_ENV_ROOT: ${{ runner.temp }}/meeting-runtime
+      MEETING_ENV_ROOT: ${{ github.workspace }}/.cache/ci-runtime
     defaults:
       run:
         shell: pwsh
