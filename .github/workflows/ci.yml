@@ -15,6 +15,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build CPU deployment image
+        run: docker build -t meeting-intelligence:ci .
+      - name: Check non-root execution and model imports
+        run: |
+          docker run --rm meeting-intelligence:ci python -c "import os; assert os.getuid() != 0; import torch, whisper, pyannote.audio, torchcodec; print('CPU model imports passed')"
+      - name: Verify HTTP startup
+        run: |
+          docker run -d --name meeting-ci -p 127.0.0.1:8001:8001 meeting-intelligence:ci
+          python - <<'PY'
+          import json, time, urllib.request
+          for attempt in range(30):
+              try:
+                  with urllib.request.urlopen('http://127.0.0.1:8001/health/live', timeout=2) as response:
+                      assert json.load(response)['status'] == 'ok'
+                  break
+              except OSError:
+                  time.sleep(2)
+          else:
+              raise RuntimeError('Container did not become live')
+          PY
+      - name: Collect container logs
+        if: always()
+        run: docker logs meeting-ci 2>/dev/null || true
   checks:
     runs-on: windows-latest
     timeout-minutes: 35
