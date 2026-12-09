@@ -1,0 +1,6 @@
+# Use together with compose.yaml. The backend remains localhost-only.
+services:
+  meeting:
+    environment:
+      MEETING_AUTH_REQUIRED: "1"
+      MEETING_PUBLIC_ORIGIN: ${MEETING_PUBLIC_ORIGIN:?Set the HTTPS Tailscale Serve origin}

@@ -25,6 +25,63 @@ Open http://127.0.0.1:8001. Upload audio/video and start with a short excerpt. I
 
 ## Setup and operation
 
+### Remote access for invited users
+
+Use **Tailscale Serve**, not public Funnel, for private HTTPS access. Each person
+must have authorized Tailscale access to this computer and a separate application
+account. The browser displays a username/password prompt. Passwords are stored
+as salted scrypt hashes, not plaintext. The backend remains on `127.0.0.1:8001`.
+
+Install Tailscale on the host and each user's device, sign in, and approve
+Serve/HTTPS when prompted. Share this device only with the intended users or
+configure your tailnet access rules accordingly. See the official
+[Serve setup](https://tailscale.com/docs/features/tailscale-serve) and
+[device sharing instructions](https://tailscale.com/docs/features/sharing).
+
+Build the image, then create one account per person from an interactive terminal.
+The password prompt does not echo your input. Do not put passwords in shell
+arguments, chat, Git or shared screenshots:
+
+```powershell
+$envFile = 'C:\Users\shara\Projects\ai-meeting-intelligence\.env'
+docker compose --env-file $envFile build
+docker compose --env-file $envFile run --rm --no-deps meeting python -m meeting_intelligence.auth --environment-root /runtime add alice
+& scripts/start-private-remote.ps1 -EnvironmentFile $envFile
+```
+
+Run the start command from an Administrator PowerShell session if Tailscale
+requires it. It discovers this computer's Tailscale DNS name and starts Compose
+with `compose.remote.yaml`, which enforces login and an exact HTTPS origin.
+Share the resulting HTTPS address and each person's own credentials through a
+private channel. Do not share your own account. HTTP Basic authentication is used
+over HTTPS; browsers may retain credentials until their windows are closed, so
+use a separate browser profile on shared computers.
+
+Each user can list, open, download, retry and ask questions only about meetings
+they uploaded. Older unowned recordings remain preserved but are hidden from
+remote users. This is application-level separation; the host administrator can
+still access disk files. There is one processing worker, at most eight accepted
+jobs and at most two per user. Interrupted queued jobs can be retried after a
+restart. QA allows one concurrent request. All users share the configured Gemini
+project quota; this is not per-user billing or a guaranteed daily quota.
+
+To revoke an account, replace `alice` with its username:
+
+```powershell
+docker compose --env-file $envFile run --rm --no-deps meeting python -m meeting_intelligence.auth --environment-root /runtime remove alice
+```
+
+Removal denies subsequent requests but does not delete recordings or cancel an
+already accepted job. Never reuse a username for a different person: meeting
+ownership follows the username. Keep account hashes in `/runtime/access` protected;
+meeting backups deliberately exclude accounts. To restore access after disaster
+recovery, recreate the same usernames only for their original owners.
+
+After authenticated mode starts, a runtime marker prevents accidentally starting
+the same data directory in unauthenticated local mode. Always use the remote
+override/start script for this runtime. To stop sharing, use
+`tailscale serve --https=443 off`; this does not delete meetings.
+
 ### Private Docker deployment
 
 Build and start using Docker Desktop's Linux engine or a Linux Docker host:
@@ -62,10 +119,11 @@ and segment counts are smoke-test observations, not accuracy scores.
 ### Private operation and data lifecycle
 
 Keep Docker Desktop running and use `docker compose ... up -d` after building.
-The service is available only on this computer at `http://127.0.0.1:8001`; do not
+Without the remote override, the service is available only on this computer at `http://127.0.0.1:8001`; do not
 change the port binding to `0.0.0.0` or configure router forwarding. This setup
 relies on your operating-system account and local-machine access, and has no
-application login. Transcript text still goes to Gemini. Recordings, results and
+application login for a fresh local runtime. Use the remote setup above for invited
+users; do not downgrade an authenticated runtime. Transcript text still goes to Gemini. Recordings, results and
 model caches stay in the named Docker volume. Do not use `down -v` to stop the app.
 
 Check service health with `docker compose --env-file <env-file> ps` and inspect
@@ -143,9 +201,9 @@ provider-request latency measurements.
 The reference templates were adapted selectively: their placeholder prediction/JWT
 implementations, unbounded metric buffers and nonblocking integration-test command
 are unsuitable as drop-in production components. The selected deployment is a
-private, local-only service, not a multi-user hosted product. Public hosting,
-identity management and a distributed worker queue are outside this deployment's
-scope. Existing frozen scores require their archived
+private service with optional authenticated access through Tailscale Serve.
+Public hosting, enterprise identity management and a distributed worker queue
+are outside this deployment's scope. Existing frozen scores require their archived
 source after application changes; this branch does not establish new model accuracy.
 
 ### Automatic pre-commit hooks
