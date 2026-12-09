@@ -25,7 +25,7 @@ Open http://127.0.0.1:8001. Upload audio/video and start with a short excerpt. I
 
 ## Setup and operation
 
-### Container deployment candidate
+### Private Docker deployment
 
 Build and start using Docker Desktop's Linux engine or a Linux Docker host:
 
@@ -51,14 +51,60 @@ passed the Linux image build, non-root execution, imports of PyTorch, Whisper,
 pyannote.audio and TorchCodec, and HTTP liveness startup checks on commit `7895e85`.
 The Windows lint, formatting, JavaScript and regression job also passed. These
 checks do not download model weights or run live transcription, diarization or
-Gemini requests. A credentialed recording smoke test remains necessary on the
-deployment host. Local verification on December 8, 2026 also passed the Compose
+Gemini requests. Local verification on December 8, 2026 also passed the Compose
 build, liveness/readiness checks, non-root execution, and real Whisper/pyannote
 processing of a 60-second public AMI excerpt (12 segments, 3 speaker labels).
-Saved transcript JSON was byte-identical after a container restart. Gemini
-summary generation returned HTTP 503 on the initial attempt and one explicit
-retry, so container-based extraction and QA remain unverified. Speaker labels
+Saved transcript JSON was byte-identical after a container restart. On December 9,
+the saved job resumed successfully through live Gemini summary, action extraction,
+decision tracking and QA. Downloaded JSON matched the saved result. Speaker labels
 and segment counts are smoke-test observations, not accuracy scores.
+
+### Private operation and data lifecycle
+
+Keep Docker Desktop running and use `docker compose ... up -d` after building.
+The service is available only on this computer at `http://127.0.0.1:8001`; do not
+change the port binding to `0.0.0.0` or configure router forwarding. This setup
+relies on your operating-system account and local-machine access, and has no
+application login. Transcript text still goes to Gemini. Recordings, results and
+model caches stay in the named Docker volume. Do not use `down -v` to stop the app.
+
+Check service health with `docker compose --env-file <env-file> ps` and inspect
+logs with `docker compose --env-file <env-file> logs --tail 100`. Docker rotates
+logs at 10 MB and retains three files. A health check reports responsiveness;
+Docker's restart policy restarts an exited process, not an unhealthy running one.
+Stop the app while idle for maintenance. Docker allows 60 seconds for graceful
+shutdown; a longer-running job may be interrupted, retaining completed stages.
+
+Retention is opt-in: no meeting is automatically deleted. Choose a retention
+period appropriate for your recordings. Stop the app before backup or deletion.
+For example, from this checkout in PowerShell:
+
+```powershell
+$envFile = 'C:\Users\shara\Projects\ai-meeting-intelligence\.env'
+docker compose --env-file $envFile stop meeting
+docker compose --env-file $envFile run --rm --no-deps meeting python -m meeting_intelligence.maintenance backup --environment-root /runtime --archive /runtime/meetings-backup.zip --offline
+docker compose --env-file $envFile cp meeting:/runtime/meetings-backup.zip .cache/meetings-backup.zip
+docker compose --env-file $envFile run --rm --no-deps meeting python -m meeting_intelligence.maintenance retention --environment-root /runtime --days 30
+docker compose --env-file $envFile start meeting
+```
+
+The retention command only previews eligible terminal jobs. To delete them, stop
+the app and rerun it with `--apply --offline`. Active or queued jobs are excluded.
+Backup refuses an existing archive path; use a new filename for later backups.
+Backups include audio and meeting results but exclude API keys and model caches.
+Copy the archive to protected storage on another disk for disaster recovery;
+the copy inside the Docker volume alone is not sufficient.
+
+Restore into a new directory, never over existing data. For example, with the
+local project Python environment:
+
+```powershell
+& $python -m meeting_intelligence.maintenance restore --archive .cache/meetings-backup.zip --destination .cache/restored-runtime
+```
+
+Verify the restored meetings before switching runtimes. Restore does not configure
+credentials or download models. There is no scheduled deletion or backup job;
+run these operator commands when needed.
 
 ### Engineering foundations branch
 
@@ -82,21 +128,24 @@ The CLI and web interface use the same model, language, thread count and speaker
 defaults. Explicit CLI options still override them. The lower-level transcription API
 keeps its historical defaults for existing evaluation callers.
 
-Atomic meeting JSON persistence is encapsulated in `JsonStore`; the service still
+Processing stages are separated from HTTP routes in `meeting_intelligence/jobs.py`.
+The web lifecycle shuts down its single-worker executor on exit. This remains an
+in-process worker, not a distributed queue. Atomic meeting JSON persistence is
+encapsulated in `JsonStore`; the service still
 supports one server process per runtime directory. The logger
 `meeting_intelligence.observability` emits INFO-level JSON events for summary, action
 and decision extraction, including elapsed seconds, status and exception class.
-Configure that logger in the hosting environment to collect events. It excludes
+The web CLI enables that logger, and Docker collects its output. It excludes
 transcript content, credentials and exception messages. These timings cover each
 extraction operation, including its review/correction work; they are not individual
 provider-request latency measurements.
 
 The reference templates were adapted selectively: their placeholder prediction/JWT
 implementations, unbounded metric buffers and nonblocking integration-test command
-are unsuitable as drop-in production components. Further work remains on full job
-orchestration separation, authentication for shared access, privacy lifecycle
-controls and a credentialed deployment smoke test. CI and container packaging are
-implemented and verified within the scope described above. Existing frozen scores require their archived
+are unsuitable as drop-in production components. The selected deployment is a
+private, local-only service, not a multi-user hosted product. Public hosting,
+identity management and a distributed worker queue are outside this deployment's
+scope. Existing frozen scores require their archived
 source after application changes; this branch does not establish new model accuracy.
 
 ### Automatic pre-commit hooks

@@ -127,3 +127,30 @@ def test_pipeline_wires_all_stages_and_keeps_partial_results(tmp_path, monkeypat
         "decisions",
     }
     assert calls == ["transcript", "summary", "actions", "decisions"]
+
+
+def test_shutdown_waits_for_current_job_to_persist(tmp_path):
+    import json
+    import threading
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def worker(path, state):
+        started.set()
+        assert release.wait(timeout=5)
+        return {"transcript": {"segments": []}}
+
+    timer = threading.Timer(0.1, release.set)
+    try:
+        with TestClient(create_app(tmp_path, worker)) as c:
+            response = c.post("/api/meetings", files={"recording": ("test.wav", b"mock")})
+            assert response.status_code == 202
+            assert started.wait(timeout=5)
+            timer.start()
+        folder = tmp_path / "outputs/web" / response.json()["id"]
+        assert json.loads((folder / "state.json").read_text())["status"] == "completed"
+        assert json.loads((folder / "result.json").read_text()) == {"transcript": {"segments": []}}
+    finally:
+        release.set()
+        timer.cancel()

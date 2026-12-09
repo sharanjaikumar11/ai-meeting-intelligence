@@ -1,8 +1,10 @@
 """Local Day 7 web application. Run with python -m meeting_intelligence.web."""
 
 import argparse
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -13,17 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .action_extraction import ACTION_INSTRUCTION, extract_actions
-from .action_schemas import GeneratedActions
-from .config import TRANSCRIPTION_DEFAULTS
-from .decision_tracking import (
-    INSTRUCTION,
-    DecisionReviewGenerator,
-    GeneratedDecisions,
-    track_decisions,
-)
-from .media import MediaInputError
-from .observability import timed_stage
+from .action_extraction import extract_actions
+from .decision_tracking import track_decisions
+from .jobs import PipelineDependencies, run_pipeline
 from .pipeline import transcribe
 from .qa import INSTRUCTION as QA_INSTRUCTION
 from .qa import GeneratedAnswer, QAReviewGenerator, ask
@@ -37,14 +31,32 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
 
+def configure_stage_logging():
+    """Enable stage metadata without enabling verbose model/provider logs."""
+    logger = logging.getLogger("meeting_intelligence.observability")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    if not logger.handlers:
+        logger.addHandler(logging.StreamHandler())
+
+
 def create_app(environment_root: Path, worker=None):
-    app = FastAPI(title="Meeting Intelligence")
+    pool = ThreadPoolExecutor(max_workers=1)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            # Let the current job finish and persist its state before process exit.
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    app = FastAPI(title="Meeting Intelligence", lifespan=lifespan)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
     )
     root = environment_root / "outputs/web"
     root.mkdir(parents=True, exist_ok=True)
-    pool = ThreadPoolExecutor(max_workers=1)
     lock = threading.RLock()
     busy = set()
     store = JsonStore()
@@ -83,88 +95,18 @@ def create_app(environment_root: Path, worker=None):
             return store.read(path)
 
     def pipeline(path, state):
-        def stage(name):
-            state.update(status="processing", stage=name, error=None)
-            save(path, "state.json", state)
-
+        dependencies = PipelineDependencies(
+            transcribe=transcribe,
+            settings=settings_from_environment,
+            summarize=summarize,
+            extract_actions=extract_actions,
+            track_decisions=track_decisions,
+        )
         try:
-            result = read(path / "result.json") if (path / "result.json").exists() else {}
-            if worker:
-                result = worker(path, state)
-                save(path, "result.json", result)
-            else:
-                if "transcript" not in result:
-                    stage("Transcribing and identifying speakers")
-                    t = transcribe(
-                        path / "recording",
-                        environment_root,
-                        start=state["start"],
-                        duration=state["duration"],
-                        skip_diarization=not state["diarize"],
-                        **TRANSCRIPTION_DEFAULTS.model_dump(),
-                    )
-                    result["transcript"] = t.model_dump(mode="json")
-                    save(path, "result.json", result)
-                t = Transcript.model_validate(result["transcript"])
-                settings = settings_from_environment(environment_root)
-                meeting_date = (
-                    date.fromisoformat(state["meeting_date"]) if state["meeting_date"] else None
-                )
-                for name, label, fn in [
-                    (
-                        "summary",
-                        "Summarizing",
-                        lambda: summarize(t, settings.model, GeminiGenerator(settings)),
-                    ),
-                    (
-                        "actions",
-                        "Extracting tasks and deadlines",
-                        lambda: extract_actions(
-                            t,
-                            settings.model,
-                            GeminiGenerator(
-                                settings, schema=GeneratedActions, instruction=ACTION_INSTRUCTION
-                            ),
-                            meeting_date,
-                        ),
-                    ),
-                    (
-                        "decisions",
-                        "Tracking decision changes",
-                        lambda: track_decisions(
-                            t,
-                            settings.model,
-                            DecisionReviewGenerator(
-                                GeminiGenerator(
-                                    settings,
-                                    schema=GeneratedDecisions,
-                                    instruction=INSTRUCTION,
-                                    max_output_tokens=16384,
-                                )
-                            ),
-                            meeting_date,
-                        ),
-                    ),
-                ]:
-                    if name not in result:
-                        stage(label)
-                        with timed_stage(name, state["id"]):
-                            result[name] = fn().model_dump(mode="json")
-                        save(path, "result.json", result)
-            state.update(status="completed", stage="Ready", error=None)
-        except Exception as exc:
-            state.update(
-                status="failed",
-                error=str(exc)
-                if isinstance(exc, (SummaryError, MediaInputError))
-                else "Processing failed. Check the recording and local model setup; completed stages are preserved.",
-            )
+            run_pipeline(path, state, environment_root, store, dependencies, worker)
         finally:
             with lock:
-                try:
-                    save(path, "state.json", state)
-                finally:
-                    busy.discard(state["id"])
+                busy.discard(state["id"])
 
     def launch(path, state):
         with lock:
@@ -308,4 +250,5 @@ if __name__ == "__main__":
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--host", default="127.0.0.1")
     args = p.parse_args()
+    configure_stage_logging()
     uvicorn.run(create_app(args.environment_root), host=args.host, port=args.port)
